@@ -30,22 +30,16 @@ class SplashController extends GetxController {
       final uid = await Session.userId();
 
       if (uid != null && uid > 0) {
-        // مستخدم موجود → انتقل للهوم
+        // ✅ مستخدم موجود → انتقل للهوم
         Get.offAll(
-          // لو تبّي بالاسم:
-          // () => const HomeView(),
-          // أو:
-          // Get.offAllNamed(AppRoutes.home, ...)
-
-          // إن ما عندك HomeView جاهزة هنا، خلّها بالراوتر بالاسم:
-          // ملاحظة: استبدل LoginView بـ HomeView لما يكون عندك
-          () => const LoginView(), // <-- استبدلها بصفحة الهوم الفعلية
+          // استبدل LoginView بـ HomeView عند توفرها
+          () => const LoginView(),
           transition: Transition.downToUp,
           duration: const Duration(milliseconds: 1900),
           curve: Curves.easeInOutCubic,
         );
       } else {
-        // لا توجد جلسة → انتقل لتسجيل الدخول
+        // ✅ لا توجد جلسة → انتقل لتسجيل الدخول
         Get.offAll(
           () => const LoginView(),
           transition: Transition.downToUp,
@@ -53,8 +47,39 @@ class SplashController extends GetxController {
           curve: Curves.easeInOutCubic,
         );
       }
-    } catch (_) {
-      // في حال صار خطأ نأخذ المسار الآمن (تسجيل الدخول)
+    } on TimeoutException {
+      // ✅ في حال بطء أو فشل أثناء التحقق من الجلسة
+      Get.snackbar(
+        'انتهت المهلة',
+        'الاتصال استغرق وقتًا طويلاً، حاول مجددًا بعد قليل.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      Get.offAll(
+        () => const LoginView(),
+        transition: Transition.downToUp,
+        duration: const Duration(milliseconds: 2100),
+        curve: Curves.easeInOutCubic,
+      );
+    } on Exception catch (e) {
+      // ✅ أي خطأ آخر → نعرض رسالة ودّية بدل التقنية
+      Get.snackbar(
+        'حدث خطأ',
+        'تعذّر تحميل البيانات: ${_friendlyError(e)}',
+        snackPosition: SnackPosition.BOTTOM,
+      );
+      Get.offAll(
+        () => const LoginView(),
+        transition: Transition.downToUp,
+        duration: const Duration(milliseconds: 2100),
+        curve: Curves.easeInOutCubic,
+      );
+    } catch (e) {
+      // ✅ fallback عام لأي استثناء غير متوقّع
+      Get.snackbar(
+        'تنبيه',
+        'حدث خطأ غير متوقّع أثناء التهيئة. سيتم تحويلك لصفحة تسجيل الدخول.',
+        snackPosition: SnackPosition.BOTTOM,
+      );
       Get.offAll(
         () => const LoginView(),
         transition: Transition.downToUp,
@@ -62,5 +87,20 @@ class SplashController extends GetxController {
         curve: Curves.easeInOutCubic,
       );
     }
+  }
+
+  /// دالة ترجمة الأخطاء إلى نصود ودّية
+  String _friendlyError(Object e) {
+    final t = e.toString().toLowerCase();
+    if (t.contains('socket') || t.contains('network')) {
+      return 'تحقق من اتصال الإنترنت.';
+    }
+    if (t.contains('timeout')) {
+      return 'انتهت مهلة الاتصال.';
+    }
+    if (t.contains('format')) {
+      return 'استجابة غير متوقعة من الخادم.';
+    }
+    return 'حاول مجددًا لاحقًا.';
   }
 }

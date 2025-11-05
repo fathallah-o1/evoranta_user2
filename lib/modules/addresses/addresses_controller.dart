@@ -34,6 +34,110 @@ class AddressesController extends GetxController {
   /// قفل لمنع النقر المتكرر أثناء التعيين كافتراضي
   final isSettingDefault = false.obs;
 
+  // ===================== رسائل ودّية + Snackbar أنيق ======================
+  DateTime? _lastSnackAt;
+  static const _snackThrottle = Duration(seconds: 4);
+
+  void _showSnack({
+    required Color bg,
+    required String title,
+    required String msg,
+    String? actionLabel,
+    VoidCallback? onAction,
+    int seconds = 4,
+  }) {
+    final now = DateTime.now();
+    if (_lastSnackAt != null && now.difference(_lastSnackAt!) < _snackThrottle) return;
+    _lastSnackAt = now;
+
+    Get.rawSnackbar(
+      borderRadius: 14,
+      snackStyle: SnackStyle.FLOATING,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      backgroundColor: bg,
+      messageText: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title,
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+            ),
+            const SizedBox(height: 6),
+            Text(msg,
+              style: const TextStyle(color: Color(0xFFE5E7EB), fontSize: 13.5, height: 1.3),
+            ),
+          ],
+        ),
+      ),
+      mainButton: TextButton(
+        onPressed: () {
+          Get.back();
+          if (onAction != null) onAction();
+        },
+        child: Text(
+          actionLabel ?? 'إغلاق',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+      ),
+      duration: Duration(seconds: seconds),
+    );
+  }
+
+  void _showUserError(String msg, {String title = 'تعذّر إتمام العملية', VoidCallback? onRetry}) {
+    _showSnack(
+      bg: const Color(0xFF1F2937),
+      title: title,
+      msg: msg,
+      actionLabel: onRetry != null ? 'إعادة المحاولة' : 'إغلاق',
+      onAction: onRetry,
+    );
+  }
+
+  void _showInfo(String msg, {String title = 'تنبيه'}) {
+    _showSnack(bg: const Color(0xFF374151), title: title, msg: msg, seconds: 3);
+  }
+
+  void _showSuccess(String msg, {String title = 'تم'}) {
+    _showSnack(bg: const Color(0xFF065F46), title: title, msg: msg, seconds: 3);
+  }
+
+  String _friendlyMessage(Object e) {
+    final t = e.toString().toLowerCase();
+    if (t.contains('failed host lookup') ||
+        t.contains('socketexception') ||
+        t.contains('network is unreachable') ||
+        t.contains('network_error') ||
+        t.contains('no address associated with hostname') ||
+        t.contains('لا يوجد اتصال')) {
+      return '⚠️ لا يوجد اتصال بالإنترنت.\nتحقّق من الشبكة ثم أعد المحاولة.';
+    }
+    if (t.contains('timeout') || t.contains('timed out') || t.contains('deadline exceeded')) {
+      return '⏳ انتهت مهلة الاتصال.\nحاول مجدداً بعد لحظات.';
+    }
+    if (t.contains('handshakeexception') || t.contains('certificate') || t.contains('ssl')) {
+      return '🔐 مشكلة أمان مؤقتة أثناء الاتصال بالخادم.\nيرجى المحاولة لاحقاً.';
+    }
+    if (t.contains('formatexception') || t.contains('unexpected character') || t.contains('json')) {
+      return '⚠️ حدث خلل في البيانات المستلمة.\nسنحاول إصلاحه، جرّب لاحقاً.';
+    }
+    return 'حدث خطأ غير متوقع.\nيرجى المحاولة لاحقاً.';
+  }
+
+  String _friendlyHttp(int code) {
+    if (code == 400) return 'البيانات غير مكتملة أو غير صالحة.';
+    if (code == 401 || code == 403) return '⛔ غير مصرح. سجّل الدخول ثم حاول مجدداً.';
+    if (code == 404) return '🔎 الخدمة غير متاحة حالياً.';
+    if (code == 409) return 'العنوان موجود مسبقاً.';
+    if (code == 429) return '🚦 محاولات كثيرة خلال وقت قصير. انتظر قليلاً ثم أعد المحاولة.';
+    if (code >= 500 && code <= 504) {
+      return '🛠️ الخدمة غير متاحة مؤقتاً. نقوم بالصيانة أو يوجد ضغط كبير.';
+    }
+    return 'تعذّر التواصل مع الخادم (HTTP $code). حاول لاحقاً.';
+  }
+  // ======================================================================
+
   @override
   void onInit() {
     super.onInit();
@@ -60,7 +164,8 @@ class AddressesController extends GetxController {
       items.assignAll(list);
       debugPrint('[AddressesController] fetched ${list.length} address(es)');
     } catch (e, st) {
-      Get.snackbar('خطأ', e.toString());
+      // رسالة ودّية بدل التقنية
+      _showUserError(_friendlyMessage(e), onRetry: () => load());
       debugPrint('[AddressesController.load] $e');
       debugPrint(st.toString());
     } finally {
@@ -81,8 +186,8 @@ class AddressesController extends GetxController {
   Future<void> delete(Address a) async {
     final ok = await Get.dialog<bool>(
       AlertDialog(
-        title: const Text('تأكيد الحذف'),
-        content: Text('هل تريد حذف "${a.label}"؟'),
+        title: const Text('تأكيد الحذف', textDirection: TextDirection.rtl),
+        content: Text('هل تريد حذف "${a.label}"؟', textDirection: TextDirection.rtl),
         actions: [
           TextButton(
             onPressed: () => Get.back(result: false),
@@ -101,9 +206,9 @@ class AddressesController extends GetxController {
       debugPrint('[AddressesController] delete id=${a.id} user=$userId');
       await repo.delete(a.id, userId);
       items.removeWhere((x) => x.id == a.id);
-      Get.snackbar('تم', 'تم حذف العنوان');
+      _showSuccess('تم حذف العنوان');
     } catch (e, st) {
-      Get.snackbar('خطأ', e.toString());
+      _showUserError(_friendlyMessage(e), onRetry: () => delete(a));
       debugPrint('[AddressesController.delete] $e');
       debugPrint(st.toString());
     }
@@ -150,7 +255,7 @@ class AddressesController extends GetxController {
     try {
       debugPrint('>>> set_default_address: user=$userId, id=${a.id}, prev=$prevId');
       await repo.setDefault(a.id, userId);
-      Get.snackbar('تم', 'تم التعيين كعنوان افتراضي');
+      _showSuccess('تم التعيين كعنوان افتراضي');
 
       // إعادة تحميل هادئة لضمان التطابق مع السيرفر
       await load();
@@ -160,7 +265,7 @@ class AddressesController extends GetxController {
       items[newIdx] = _withDefault(items[newIdx], 0);
       items.refresh();
 
-      Get.snackbar('خطأ', e.toString());
+      _showUserError(_friendlyMessage(e), onRetry: () => setDefault(a));
       debugPrint('[AddressesController.setDefault] $e');
       debugPrint(st.toString());
     } finally {

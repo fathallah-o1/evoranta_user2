@@ -33,20 +33,135 @@ class HomeController extends GetxController {
   final netError = false.obs;                // هل يوجد خطأ شبكي/عام؟
   final netMsg   = '⚠️ لا يوجد اتصال بالإنترنت'.obs; // الرسالة المعروضة
 
-  void _handleError(Object e) {
-    final t = e.toString();
-    // رسائل/استثناءات الشبكة الشائعة
-    if (t.contains('لا يوجد اتصال') ||
-        t.contains('Failed host lookup') ||
-        t.contains('SocketException') ||
-        t.contains('NETWORK_ERROR')) {
-      netError.value = true;
-      netMsg.value   = '⚠️ لا يوجد اتصال بالإنترنت';
-    } else {
-      netError.value = true;
-      netMsg.value   = 'حدث خطأ، حاول لاحقاً';
+  // 🔹 منع تكرار السنبackbar بشكل مزعج
+  DateTime? _lastSnackAt;
+  static const _snackThrottle = Duration(seconds: 4);
+
+  // 🔹 مولّد رسالة عربية احترافية حسب نوع الخطأ
+  String _friendlyMessage(Object e) {
+    final t = e.toString().toLowerCase();
+
+    // انقطاع الإنترنت / DNS / سوكِت
+    if (t.contains('failed host lookup') ||
+        t.contains('socketexception') ||
+        t.contains('network is unreachable') ||
+        t.contains('network_error') ||
+        t.contains('no address associated with hostname') ||
+        t.contains('لا يوجد اتصال')) {
+      return '⚠️ لا يوجد اتصال بالإنترنت.\nتحقّق من الشبكة ثم أعد المحاولة.';
     }
-    // ملاحظة: لا نعرض Snackbar هنا متعمداً حتى لا يظهر نص تقني للمستخدم.
+
+    // مهلة منتهية
+    if (t.contains('timeout') ||
+        t.contains('timed out') ||
+        t.contains('deadline exceeded')) {
+      return '⏳ انتهت مهلة الاتصال.\nحاول مجدداً بعد لحظات.';
+    }
+
+    // أخطاء HTTP شائعة (لو الرسالة تحتوي الكود)
+    if (t.contains(' 401') || t.contains('unauthorized')) {
+      return '🔒 يلزم تسجيل الدخول للمتابعة.';
+    }
+    if (t.contains(' 403') || t.contains('forbidden')) {
+      return '⛔ الوصول مرفوض. يرجى المحاولة بحساب مصرح.';
+    }
+    if (t.contains(' 404') || t.contains('not found')) {
+      return '🔎 لم يتم العثور على المطلوب حالياً.';
+    }
+    if (t.contains(' 500') || t.contains(' 502') ||
+        t.contains(' 503') || t.contains(' 504') ||
+        t.contains('internal server error') ||
+        t.contains('bad gateway') ||
+        t.contains('service unavailable') ||
+        t.contains('gateway timeout')) {
+      return '🛠️ الخدمة غير متاحة مؤقتاً.\nنقوم بالصيانة أو يوجد ضغط كبير.';
+    }
+
+    // بيانات تالفة / JSON غير متوقّع
+    if (t.contains('formatexception') ||
+        t.contains('unexpected character') ||
+        t.contains('json')) {
+      return '⚠️ حدث خلل في البيانات المستلمة.\nسنحاول إصلاحه، جرّب لاحقاً.';
+    }
+
+    // SSL/TLS
+    if (t.contains('handshakeexception') ||
+        t.contains('certificate') ||
+        t.contains('ssl')) {
+      return '🔐 مشكلة أمان مؤقتة أثناء الاتصال بالخادم.\nيرجى المحاولة لاحقاً.';
+    }
+
+    // افتراضي
+    return 'حدث خطأ غير متوقع.\nيرجى المحاولة لاحقاً.';
+  }
+
+  void _showUserError(String msg) {
+    // ثروتل بسيط
+    final now = DateTime.now();
+    if (_lastSnackAt != null && now.difference(_lastSnackAt!) < _snackThrottle) {
+      return;
+    }
+    _lastSnackAt = now;
+
+    // Snackbar أنيق غير تقني
+    Get.rawSnackbar(
+      borderRadius: 14,
+      snackStyle: SnackStyle.FLOATING,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      backgroundColor: const Color(0xFF1F2937), // رمادي داكن أنيق
+      messageText: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'تعذّر إتمام العملية',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              msg,
+              style: const TextStyle(
+                color: Color(0xFFE5E7EB),
+                fontSize: 13.5,
+                height: 1.3,
+              ),
+            ),
+          ],
+        ),
+      ),
+      mainButton: TextButton(
+        onPressed: () {
+          Get.back(); // إخفاء السناك
+          retry();    // إعادة محاولة عامة
+        },
+        child: const Text(
+          'إعادة المحاولة',
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      duration: const Duration(seconds: 4),
+    );
+  }
+
+  void _handleError(Object e) {
+    // نحدّد رسالة ودّية
+    final pretty = _friendlyMessage(e);
+
+    // نحدّث حالة الشريط العلوي
+    netError.value = true;
+    netMsg.value   = pretty;
+
+    // نظهر Snackbar احترافي (غير تقني)
+    _showUserError(pretty);
   }
 
   /// يستدعى من الزر في الشريط لإعادة التحميل

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io'; // ✅ للتمييز بين أخطاء الشبكة وغيرها
 import 'package:get/get.dart';
 import 'package:latlong2/latlong.dart';
 import '../../core/api_service.dart';
@@ -47,7 +48,11 @@ class OrderTrackingController extends GetxController {
   }
 
   Future<void> _fetchOrderOnce() async {
-    if (orderId.value == null) return;
+    if (orderId.value == null) {
+      // ✅ رسالة ودّية إن لم يصل رقم الطلب
+      Get.snackbar('تنبيه', 'تعذّر تتبّع الطلب لعدم توفّر رقم الطلب. جرّب فتح الطلب مجددًا.');
+      return;
+    }
     try {
       final res = await _api.get(
         'get_order_status.php',
@@ -78,7 +83,10 @@ class OrderTrackingController extends GetxController {
         driverId.value = null;
         _stopDriverPolling();
       }
-    } catch (_) {}
+    } catch (e) {
+      // ✅ رسالة إنسانية بدل الخطأ التقني
+      Get.snackbar('تعذّر التحديث', _friendlyError(e));
+    }
   }
 
   void _startDriverPolling() {
@@ -109,7 +117,10 @@ class OrderTrackingController extends GetxController {
       if (lat != null && lng != null) {
         driverPos.value = LatLng(lat, lng);
       }
-    } catch (_) {}
+    } catch (e) {
+      // ✅ رسالة ودّية عند فشل جلب موقع السائق
+      Get.snackbar('تنبيه', _friendlyError(e));
+    }
   }
 
   double? _toD(dynamic v) {
@@ -149,5 +160,31 @@ class OrderTrackingController extends GetxController {
     _statusTimer?.cancel();
     _driverTimer?.cancel();
     super.onClose();
+  }
+
+  // ================== رسائل ودّية للأخطاء (لا تغيير في المنطق) ==================
+  String _friendlyError(Object e) {
+    final t = e.toString().toLowerCase();
+
+    if (e is TimeoutException || t.contains('timeout')) {
+      return 'انتهت مهلة الاتصال. تأكّد من الإنترنت ثم أعد المحاولة.';
+    }
+    if (e is SocketException || _looksOffline(t)) {
+      return 'يبدو أنه لا يوجد اتصال بالإنترنت حاليًا. تحقّق من الشبكة ثم حاول مرة أخرى.';
+    }
+    if (t.contains('failed host lookup') || t.contains('dns')) {
+      return 'تعذّر الوصول إلى الخادم. تحقّق من الشبكة أو جرّب لاحقًا.';
+    }
+    if (t.contains('format exception') || t.contains('json')) {
+      return 'حدث خلل أثناء قراءة البيانات. سنحاول إصلاحه، أعد المحاولة لاحقًا.';
+    }
+    return 'حدث خلل غير متوقّع أثناء التحديث. يرجى المحاولة لاحقًا.';
+  }
+
+  bool _looksOffline(String t) {
+    return t.contains('socketexception') ||
+        t.contains('network is unreachable') ||
+        t.contains('connection refused') ||
+        t.contains('handshake');
   }
 }

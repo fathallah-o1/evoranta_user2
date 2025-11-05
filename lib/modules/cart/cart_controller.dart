@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:iforenta_app_2/core/api_service.dart';
 import 'package:iforenta_app_2/core/session.dart';
@@ -30,6 +31,96 @@ class CartController extends GetxController {
 
   // === إضافة: العنوان المختار في السلة
   final selectedAddress = Rxn<Address>();
+
+  // ===================== رسائل ودّية + Snackbar أنيق ======================
+  DateTime? _lastSnackAt;
+  static const _snackThrottle = Duration(seconds: 4);
+
+  void _showSnack({
+    required Color bg,
+    required String title,
+    required String msg,
+    String? actionLabel,
+    VoidCallback? onAction,
+    int seconds = 4,
+  }) {
+    final now = DateTime.now();
+    if (_lastSnackAt != null && now.difference(_lastSnackAt!) < _snackThrottle) return;
+    _lastSnackAt = now;
+
+    Get.rawSnackbar(
+      borderRadius: 14,
+      snackStyle: SnackStyle.FLOATING,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      backgroundColor: bg,
+      messageText: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 6),
+            Text(msg,
+                style: const TextStyle(color: Color(0xFFE5E7EB), fontSize: 13.5, height: 1.3)),
+          ],
+        ),
+      ),
+      mainButton: TextButton(
+        onPressed: () {
+          Get.back();
+          if (onAction != null) onAction();
+        },
+        child: Text(
+          actionLabel ?? 'إغلاق',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+      ),
+      duration: Duration(seconds: seconds),
+    );
+  }
+
+  void _showUserError(String msg, {String title = 'تعذّر إتمام العملية', VoidCallback? onRetry}) {
+    _showSnack(
+      bg: const Color(0xFF1F2937),
+      title: title,
+      msg: msg,
+      actionLabel: onRetry != null ? 'إعادة المحاولة' : 'إغلاق',
+      onAction: onRetry,
+    );
+  }
+
+  void _showInfo(String msg, {String title = 'تنبيه'}) {
+    _showSnack(bg: const Color(0xFF374151), title: title, msg: msg, seconds: 3);
+  }
+
+  void _showSuccess(String msg, {String title = 'تم'}) {
+    _showSnack(bg: const Color(0xFF065F46), title: title, msg: msg, seconds: 3);
+  }
+
+  String _friendlyMessage(Object e) {
+    final t = e.toString().toLowerCase();
+    if (t.contains('failed host lookup') ||
+        t.contains('socketexception') ||
+        t.contains('network is unreachable') ||
+        t.contains('network_error') ||
+        t.contains('no address associated with hostname') ||
+        t.contains('لا يوجد اتصال')) {
+      return '⚠️ لا يوجد اتصال بالإنترنت.\nتحقّق من الشبكة ثم أعد المحاولة.';
+    }
+    if (t.contains('timeout') || t.contains('timed out') || t.contains('deadline exceeded')) {
+      return '⏳ انتهت مهلة الاتصال.\nحاول مجدداً بعد لحظات.';
+    }
+    if (t.contains('handshakeexception') || t.contains('certificate') || t.contains('ssl')) {
+      return '🔐 مشكلة أمان مؤقتة أثناء الاتصال بالخادم.\nيرجى المحاولة لاحقاً.';
+    }
+    if (t.contains('formatexception') || t.contains('unexpected character') || t.contains('json')) {
+      return '⚠️ حدث خلل في البيانات المستلمة.\nسنحاول إصلاحه، جرّب لاحقاً.';
+    }
+    return 'حدث خطأ غير متوقع.\nيرجى المحاولة لاحقاً.';
+  }
+  // ======================================================================
 
   @override
   void onInit() {
@@ -158,6 +249,8 @@ class CartController extends GetxController {
         subtotal.value = serverSubtotal ??
             cart.fold<double>(0.0, (s, e) => s + ((e['line_total'] as num).toDouble()));
       }
+    } catch (e) {
+      _showUserError(_friendlyMessage(e), onRetry: () => load());
     } finally {
       isBusy.value = false;
     }
@@ -167,24 +260,32 @@ class CartController extends GetxController {
 
   Future<void> add(int itemId, {int qty = 1}) async {
     if (_userId == null) return;
-    await _api.post(
-      'add_to_cart.php',
-      body: {'user_id': '$_userId', 'item_id': '$itemId', 'quantity': '$qty'},
-    );
-    await load();
+    try {
+      await _api.post(
+        'add_to_cart.php',
+        body: {'user_id': '$_userId', 'item_id': '$itemId', 'quantity': '$qty'},
+      );
+      await load();
+    } catch (e) {
+      _showUserError(_friendlyMessage(e), onRetry: () => add(itemId, qty: qty));
+    }
   }
 
   Future<void> setQty(int itemId, int qty) async {
     if (_userId == null) return;
-    await _api.post(
-      'update_cart_item.php',
-      body: {
-        'user_id': '$_userId',
-        'item_id': '$itemId',
-        'quantity': '$qty', // 0 = حذف
-      },
-    );
-    await load();
+    try {
+      await _api.post(
+        'update_cart_item.php',
+        body: {
+          'user_id': '$_userId',
+          'item_id': '$itemId',
+          'quantity': '$qty', // 0 = حذف
+        },
+      );
+      await load();
+    } catch (e) {
+      _showUserError(_friendlyMessage(e), onRetry: () => setQty(itemId, qty));
+    }
   }
 
   Future<void> inc(int itemId) async {
@@ -201,11 +302,15 @@ class CartController extends GetxController {
 
   Future<void> remove(int itemId) async {
     if (_userId == null) return;
-    await _api.post(
-      'remove_cart_item.php',
-      body: {'user_id': '$_userId', 'item_id': '$itemId'},
-    );
-    await load();
+    try {
+      await _api.post(
+        'remove_cart_item.php',
+        body: {'user_id': '$_userId', 'item_id': '$itemId'},
+      );
+      await load();
+    } catch (e) {
+      _showUserError(_friendlyMessage(e), onRetry: () => remove(itemId));
+    }
   }
 
   // ===================== بالـ cart_item_id (جديدة) =====================
@@ -214,16 +319,23 @@ class CartController extends GetxController {
     if (_userId == null) return;
     // نرسل cart_item_id + item_id (اختياري) لمرونة الـ PHP
     final itemId = _findItemIdByCartId(cartItemId);
-    await _api.post(
-      'update_cart_item.php',
-      body: {
-        'user_id': '$_userId',
-        'cart_item_id': '$cartItemId',
-        if (itemId != null) 'item_id': '$itemId',
-        'quantity': '$qty', // 0 = حذف
-      },
-    );
-    await load();
+    try {
+      await _api.post(
+        'update_cart_item.php',
+        body: {
+          'user_id': '$_userId',
+          'cart_item_id': '$cartItemId',
+          if (itemId != null) 'item_id': '$itemId',
+          'quantity': '$qty', // 0 = حذف
+        },
+      );
+      await load();
+    } catch (e) {
+      _showUserError(
+        _friendlyMessage(e),
+        onRetry: () => setQtyByCartId(cartItemId, qty),
+      );
+    }
   }
 
   Future<void> incByCartId(int cartItemId) async {
@@ -243,15 +355,22 @@ class CartController extends GetxController {
   Future<void> removeByCartId(int cartItemId) async {
     if (_userId == null) return;
     final itemId = _findItemIdByCartId(cartItemId);
-    await _api.post(
-      'remove_cart_item.php',
-      body: {
-        'user_id': '$_userId',
-        'cart_item_id': '$cartItemId',
-        if (itemId != null) 'item_id': '$itemId',
-      },
-    );
-    await load();
+    try {
+      await _api.post(
+        'remove_cart_item.php',
+        body: {
+          'user_id': '$_userId',
+          'cart_item_id': '$cartItemId',
+          if (itemId != null) 'item_id': '$itemId',
+        },
+      );
+      await load();
+    } catch (e) {
+      _showUserError(
+        _friendlyMessage(e),
+        onRetry: () => removeByCartId(cartItemId),
+      );
+    }
   }
 
   int? _findItemIdByCartId(int cartItemId) {
@@ -265,16 +384,23 @@ class CartController extends GetxController {
   /// تعيين كمية إضافة (0 = حذف) بالـ item_id (قديمة)
   Future<void> setAddonQty(int itemId, int addonId, int qty) async {
     if (_userId == null) return;
-    await _api.post(
-      'update_cart_extra.php',
-      body: {
-        'user_id': '$_userId',
-        'item_id': '$itemId',
-        'extra_id': '$addonId', // اسم الحقل في الـ PHP
-        'qty': '$qty',
-      },
-    );
-    await load();
+    try {
+      await _api.post(
+        'update_cart_extra.php',
+        body: {
+          'user_id': '$_userId',
+          'item_id': '$itemId',
+          'extra_id': '$addonId', // اسم الحقل في الـ PHP
+          'qty': '$qty',
+        },
+      );
+      await load();
+    } catch (e) {
+      _showUserError(
+        _friendlyMessage(e),
+        onRetry: () => setAddonQty(itemId, addonId, qty),
+      );
+    }
   }
 
   Future<void> incAddon(int itemId, int addonId) async {
@@ -300,17 +426,24 @@ class CartController extends GetxController {
   Future<void> setAddonQtyByCartId(int cartItemId, int addonId, int qty) async {
     if (_userId == null) return;
     final itemId = _findItemIdByCartId(cartItemId);
-    await _api.post(
-      'update_cart_extra.php',
-      body: {
-        'user_id': '$_userId',
-        'cart_item_id': '$cartItemId',
-        if (itemId != null) 'item_id': '$itemId',
-        'extra_id': '$addonId',
-        'qty': '$qty',
-      },
-    );
-    await load();
+    try {
+      await _api.post(
+        'update_cart_extra.php',
+        body: {
+          'user_id': '$_userId',
+          'cart_item_id': '$cartItemId',
+          if (itemId != null) 'item_id': '$itemId',
+          'extra_id': '$addonId',
+          'qty': '$qty',
+        },
+      );
+      await load();
+    } catch (e) {
+      _showUserError(
+        _friendlyMessage(e),
+        onRetry: () => setAddonQtyByCartId(cartItemId, addonId, qty),
+      );
+    }
   }
 
   Future<void> incAddonByCartId(int cartItemId, int addonId) async {
@@ -345,17 +478,23 @@ class CartController extends GetxController {
     if (_userId == null) return;
     try {
       await _api.post('clear_cart.php', body: {'user_id': '$_userId'});
-    } catch (_) {
-      final ids = cart.map<int>((e) => e['item_id'] as int).toList();
-      for (final id in ids) {
-        try {
-          await _api.post(
-            'remove_cart_item.php',
-            body: {'user_id': '$_userId', 'item_id': '$id'},
-          );
-        } catch (_) {}
+      await load();
+    } catch (e) {
+      // محاولة بديلة كما هو منطقك + إظهار رسالة لو فشلت كلياً
+      try {
+        final ids = cart.map<int>((e) => e['item_id'] as int).toList();
+        for (final id in ids) {
+          try {
+            await _api.post(
+              'remove_cart_item.php',
+              body: {'user_id': '$_userId', 'item_id': '$id'},
+            );
+          } catch (_) {}
+        }
+        await load();
+      } catch (_) {
+        _showUserError(_friendlyMessage(e), onRetry: () => clear());
       }
     }
-    await load();
   }
 }

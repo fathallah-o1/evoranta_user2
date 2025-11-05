@@ -1,3 +1,4 @@
+// lib/modules/checkout/checkout_controller.dart
 import 'dart:convert'; // مهم للـ jsonEncode
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +34,96 @@ class CheckoutController extends GetxController {
   final _api = ApiService();
   late final CartController cart;
   int? _userId;
+
+  // ===================== رسائل ودّية + Snackbar أنيق ======================
+  DateTime? _lastSnackAt;
+  static const _snackThrottle = Duration(seconds: 4);
+
+  void _showSnack({
+    required Color bg,
+    required String title,
+    required String msg,
+    String? actionLabel,
+    VoidCallback? onAction,
+    int seconds = 4,
+  }) {
+    final now = DateTime.now();
+    if (_lastSnackAt != null && now.difference(_lastSnackAt!) < _snackThrottle) return;
+    _lastSnackAt = now;
+
+    Get.rawSnackbar(
+      borderRadius: 14,
+      snackStyle: SnackStyle.FLOATING,
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      backgroundColor: bg,
+      messageText: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title,
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
+            const SizedBox(height: 6),
+            Text(msg,
+                style: const TextStyle(color: Color(0xFFE5E7EB), fontSize: 13.5, height: 1.3)),
+          ],
+        ),
+      ),
+      mainButton: TextButton(
+        onPressed: () {
+          Get.back();
+          if (onAction != null) onAction();
+        },
+        child: Text(
+          actionLabel ?? 'إغلاق',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+      ),
+      duration: Duration(seconds: seconds),
+    );
+  }
+
+  void _showUserError(String msg, {String title = 'تعذّر إتمام العملية', VoidCallback? onRetry}) {
+    _showSnack(
+      bg: const Color(0xFF1F2937),
+      title: title,
+      msg: msg,
+      actionLabel: onRetry != null ? 'إعادة المحاولة' : 'إغلاق',
+      onAction: onRetry,
+    );
+  }
+
+  void _showInfo(String msg, {String title = 'تنبيه'}) {
+    _showSnack(bg: const Color(0xFF374151), title: title, msg: msg, seconds: 3);
+  }
+
+  void _showSuccess(String msg, {String title = 'تم'}) {
+    _showSnack(bg: const Color(0xFF065F46), title: title, msg: msg, seconds: 3);
+  }
+
+  String _friendlyMessage(Object e) {
+    final t = e.toString().toLowerCase();
+    if (t.contains('failed host lookup') ||
+        t.contains('socketexception') ||
+        t.contains('network is unreachable') ||
+        t.contains('network_error') ||
+        t.contains('no address associated with hostname') ||
+        t.contains('لا يوجد اتصال')) {
+      return '⚠️ لا يوجد اتصال بالإنترنت.\nتحقّق من الشبكة ثم أعد المحاولة.';
+    }
+    if (t.contains('timeout') || t.contains('timed out') || t.contains('deadline exceeded')) {
+      return '⏳ انتهت مهلة الاتصال.\nحاول مجدداً بعد لحظات.';
+    }
+    if (t.contains('handshakeexception') || t.contains('certificate') || t.contains('ssl')) {
+      return '🔐 مشكلة أمان مؤقتة أثناء الاتصال بالخادم.\nيرجى المحاولة لاحقاً.';
+    }
+    if (t.contains('formatexception') || t.contains('unexpected character') || t.contains('json')) {
+      return '⚠️ حدث خلل في البيانات المستلمة.\nسنحاول إصلاحه، جرّب لاحقاً.';
+    }
+    return 'حدث خطأ غير متوقع.\nيرجى المحاولة لاحقاً.';
+  }
+  // ======================================================================
 
   @override
   void onInit() {
@@ -144,9 +235,6 @@ class CheckoutController extends GetxController {
       _applySelectedAddress(result);
       // حفظه في CartController كمرجع عام (اختياري)
       try {
-        // لو عندك الدالة/الخاصية موجودة
-        // (تجاهل لو غير موجودة — مش هتعمل شيء)
-        // ignore: invalid_use_of_protected_member
         cart.setSelectedAddress(result);
       } catch (_) {}
     }
@@ -168,7 +256,6 @@ class CheckoutController extends GetxController {
     if (lat == null || lng == null) return;
 
     try {
-      // لاحظ: ApiService.get لديك يستخدم params:
       final r = await _api.get(
         'delivery/calc_delivery.php',
         params: {
@@ -182,21 +269,22 @@ class CheckoutController extends GetxController {
       if (r is Map && r['ok'] == true) {
         final fee = (r['delivery_fee'] as num).toDouble();
         cart.delivery.value = fee;
-        // لتحريك الـ Obx إن لزم
-        cart.subtotal.refresh();
+        cart.subtotal.refresh(); // لتحريك الـ Obx إن لزم
       } else {
+        // رسالة ودّية فقط لو رجع الرد مش success
         if (r is Map && r['message'] != null) {
           if (kDebugMode) debugPrint('calc_delivery message: ${r['message']}');
         }
       }
     } catch (e) {
       if (kDebugMode) debugPrint('refreshDeliveryFee error: $e');
+      _showInfo('تعذّر حساب رسوم التوصيل حالياً.\nسنحاول مرة أخرى لاحقاً.');
     }
   }
 
   Future<void> placeOrder() async {
     if (_userId == null) {
-      Get.snackbar('تنبيه', 'الرجاء تسجيل الدخول أولاً');
+      _showInfo('الرجاء تسجيل الدخول أولاً', title: 'تنبيه');
       return;
     }
 
@@ -206,7 +294,7 @@ class CheckoutController extends GetxController {
     }
 
     if (cart.cart.isEmpty) {
-      Get.snackbar('تنبيه', 'السلة فارغة');
+      _showInfo('السلة فارغة', title: 'تنبيه');
       return;
     }
 
@@ -234,12 +322,12 @@ class CheckoutController extends GetxController {
 
       final res = await _api.post('create_order.php', body: body);
 
-      // ===== إصلاح: شرط النجاح (ORs)
+      // ===== شرط النجاح (ORs)
       final bool ok = (res is Map) && (
-          res['ok'] == true ||
-          res['success'] == true ||
-          res['status'] == 'ok' ||
-          res['status'] == 'success'
+        res['ok'] == true ||
+        res['success'] == true ||
+        res['status'] == 'ok' ||
+        res['status'] == 'success'
       );
 
       if (!ok) {
@@ -257,21 +345,21 @@ class CheckoutController extends GetxController {
       await cart.clear();
 
       // إشعار + توجيه إلى "طلباتي"
-      Get.snackbar(
-        'تم',
+      _showSuccess(
         orderId == null
             ? 'تم إرسال طلبك بنجاح'
             : 'تم إرسال طلبك بنجاح (رقم الطلب: $orderId)',
+        title: 'تم',
       );
 
       Get.offNamed(
         '/my-orders',
         parameters: {'tab': 'current'},
         arguments: {'highlightOrderId': orderId},
-        );
+      );
     } catch (e) {
       if (kDebugMode) debugPrint('placeOrder error: $e');
-      Get.snackbar('خطأ', e.toString(), snackPosition: SnackPosition.BOTTOM);
+      _showUserError(_friendlyMessage(e));
     } finally {
       isPlacing.value = false;
     }

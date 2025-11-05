@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io'; // ✅ لإلتقاط SocketException
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -229,9 +230,10 @@ class MyOrdersController extends GetxController {
       history.assignAll(his);
     } catch (e) {
       if (!silent) {
+        // ✅ رسائل احترافية غير تقنية
         Get.snackbar(
-          'خطأ',
-          'تعذّر جلب الطلبات: $e',
+          'تنبيه',
+          _niceError(e),
           snackPosition: SnackPosition.BOTTOM,
         );
       }
@@ -266,5 +268,33 @@ class MyOrdersController extends GetxController {
       default:
         return (st, const Color(0xFF757575));
     }
+  }
+
+  // ================== إضافات بسيطة لرسائل ودّية ==================
+
+  String _niceError(Object e) {
+    final t = e.toString().toLowerCase();
+
+    // مهلة انتهت
+    if (e is TimeoutException || t.contains('timeout')) {
+      return 'انتهت مهلة الاتصال. تأكّد من الإنترنت وحاول من جديد.';
+    }
+
+    // عدم وجود إنترنت / DNS / Socket
+    if (_looksLikeOffline(t) || e is SocketException) {
+      return 'لا يوجد اتصال بالإنترنت حالياً. رجاءً تحقّق من الشبكة ثم أعد المحاولة.';
+    }
+
+    // أخطاء عامة/غير معروفة
+    return 'حدث خلل أثناء جلب الطلبات. حاول لاحقاً.';
+  }
+
+  bool _looksLikeOffline(String t) {
+    return t.contains('failed host lookup') ||
+        t.contains('socketexception') ||
+        t.contains('network is unreachable') ||
+        t.contains('connection refused') ||
+        t.contains('handshake') ||
+        t.contains('dns');
   }
 }

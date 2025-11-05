@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io'; // ✅ لتمييز أخطاء الشبكة (SocketException)
 import 'package:get/get.dart';
 
 import 'package:iforenta_app_2/core/api_service.dart';
@@ -262,7 +264,8 @@ class OrderDetailsController extends GetxController {
 
   Future<void> fetch() async {
     if (orderId <= 0) {
-      Get.snackbar('خطأ', 'رقم الطلب غير صالح');
+      // ✅ رسالة ودّية بدلاً من تقنية
+      Get.snackbar('تنبيه', 'رقم الطلب غير صحيح. حاول فتح الطلب من جديد.');
       return;
     }
     try {
@@ -283,7 +286,14 @@ class OrderDetailsController extends GetxController {
 
       final root = res is String ? jsonDecode(res) : res;
       if ((root['status'] ?? '').toString().toLowerCase() != 'success') {
-        Get.snackbar('خطأ', 'فشل تحميل تفاصيل الطلب');
+        // ✅ رسالة احترافية عند فشل الاستجابة (مع رسالة السيرفر إن وُجدت)
+        final msg = (root['message'] ?? '').toString().trim();
+        Get.snackbar(
+          'تعذّر التحميل',
+          msg.isNotEmpty
+              ? msg
+              : 'لم نتمكّن من تحميل تفاصيل الطلب الآن. يُرجى المحاولة لاحقًا.',
+        );
         header.value = null;
         items.clear();
         driver.value = null;
@@ -304,7 +314,8 @@ class OrderDetailsController extends GetxController {
           ? null
           : Map<String, dynamic>.from(data['driver']);
     } catch (e) {
-      Get.snackbar('خطأ', 'تعذّر التحميل: $e');
+      // ✅ رسالة ودّية بدل التقنية
+      Get.snackbar('تنبيه', _friendlyError(e));
       header.value = null;
       items.clear();
       driver.value = null;
@@ -341,5 +352,30 @@ class OrderDetailsController extends GetxController {
       default:
         return key;
     }
+  }
+
+  // ================== رسائل ودّية للأخطاء (بدون تغيير المنطق) ==================
+  String _friendlyError(Object e) {
+    final t = e.toString().toLowerCase();
+
+    if (e is TimeoutException || t.contains('timeout')) {
+      return 'انتهت مهلة الاتصال. تأكّد من الإنترنت وحاول مجددًا.';
+    }
+    if (_looksOffline(t) || e is SocketException) {
+      return 'يبدو أنه لا يوجد اتصال بالإنترنت حالياً. تحقّق من الشبكة ثم أعد المحاولة.';
+    }
+    if (t.contains('format exception') || t.contains('json')) {
+      return 'تعذّر قراءة بيانات الطلب. سنحاول تحسين الاتصال، أعد المحاولة لاحقًا.';
+    }
+    return 'حدث خلل غير متوقّع أثناء تحميل تفاصيل الطلب. حاول لاحقًا.';
+  }
+
+  bool _looksOffline(String t) {
+    return t.contains('failed host lookup') ||
+        t.contains('socketexception') ||
+        t.contains('network is unreachable') ||
+        t.contains('connection refused') ||
+        t.contains('handshake') ||
+        t.contains('dns');
   }
 }
