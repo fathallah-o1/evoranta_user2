@@ -34,7 +34,6 @@ import 'modules/account/account_controller.dart';
 // ⚠️ غيّر اسم الويجت/المسار لو صفحة الخريطة لديك باسم مختلف
 import 'modules/addresses/map_pick_view.dart';
 
-
 import 'modules/account/developers_view.dart';
 
 /// ✅ تفعيل طباعة الأخطاء التفصيلية
@@ -92,7 +91,7 @@ class EvorantaApp extends StatelessWidget {
         GetPage(name: AppRoutes.cart, page: () => const CartView()),
         GetPage(name: AppRoutes.addresses, page: () => const AddressesView()),
         GetPage(name: AppRoutes.favorites, page: () => const FavoritesScreen()),
-         GetPage(name: AppRoutes.developersView, page: () => const DevelopersViewPage()), // NEW
+        GetPage(name: AppRoutes.developersView, page: () => const DevelopersViewPage()), // NEW
         GetPage(name: '/orders', page: () => const MyOrdersPage()),
 
         GetPage(
@@ -122,7 +121,6 @@ class EvorantaApp extends StatelessWidget {
           page: () => const MapPickView(), // لو اسمك مختلف بدّله
         ),
 
-
         GetPage(
           name: AppRoutes.account,
           page: () => const AccountView(),
@@ -143,8 +141,6 @@ class EvorantaApp extends StatelessWidget {
         GetPage(
           name: AppRoutes.categories,
           page: () => const CategoriesView(),
-          // لو عندك CategoriesController ضعه هنا:
-          // binding: BindingsBuilder(() => Get.put(CategoriesController())),
         ),
         GetPage(
           name: AppRoutes.orderDetails,

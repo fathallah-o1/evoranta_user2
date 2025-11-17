@@ -1,3 +1,4 @@
+// lib/modules/checkout/checkout_view.dart
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'checkout_controller.dart';
@@ -265,8 +266,29 @@ class CheckoutView extends StatelessWidget {
         fallback: Icons.bolt_rounded,
       ),
       _PayOpt(
+        key: 'masrafy',
+        label: 'مصرفي باي (الجمهورية)',
+        groupValue: 1,
+        asset: 'assets/pay/masrafy_pay.png',
+        fallback: Icons.account_balance_rounded,
+      ),
+      _PayOpt(
+        key: 'yesser',
+        label: 'يسر أونلاين (التجاري)',
+        groupValue: 1,
+        asset: 'assets/pay/yesser.png',
+        fallback: Icons.cloud_done_rounded,
+      ),
+      _PayOpt(
+        key: 'sahari',
+        label: 'صحاري باي (الصحاري)',
+        groupValue: 1,
+        asset: 'assets/pay/installments.png',
+        fallback: Icons.account_balance_rounded,
+      ),
+      _PayOpt(
         key: 'bank',
-        label: 'البطاقة المصرفية (أونلاين)',
+        label: 'البطاقة المصرفية (أخرى)',
         groupValue: 1,
         asset: 'assets/pay/bank_card.png',
         fallback: Icons.credit_card_rounded,
@@ -284,27 +306,6 @@ class CheckoutView extends StatelessWidget {
         groupValue: 1,
         asset: 'assets/pay/mobicash.png',
         fallback: Icons.qr_code_scanner_rounded,
-      ),
-      _PayOpt(
-        key: 'masrafy',
-        label: 'مصرفي باي',
-        groupValue: 1,
-        asset: 'assets/pay/masrafy_pay.png',
-        fallback: Icons.account_balance_rounded,
-      ),
-      _PayOpt(
-        key: 'yesser',
-        label: 'يسر اونلاين',
-        groupValue: 1,
-        asset: 'assets/pay/yesser.png',
-        fallback: Icons.cloud_done_rounded,
-      ),
-      _PayOpt(
-        key: 'installments',
-        label: 'أقساط أونلاين (التجاري الوطني)',
-        groupValue: 1,
-        asset: 'assets/pay/installments.png',
-        fallback: Icons.request_quote_rounded,
       ),
     ];
 
@@ -334,27 +335,27 @@ class CheckoutView extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w900)),
               const SizedBox(height: 8),
 
-              // === التعديل الوحيد: استخدام GetBuilder بدلاً من Obx هنا
               Flexible(
-                child: GetBuilder<CheckoutController>(
-                  init: c,
-                  builder: (ctrl) {
-                    return ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: options.length,
-                      padding: const EdgeInsets.only(bottom: 8),
-                      itemBuilder: (_, i) => _PaymentTile(
-                        opt: options[i],
-                        selectedGroup: ctrl.payment.value,
-                        onPick: (opt) {
-                          // المحافظة على المنطق: 0 نقد، 1 بقية الطرق
-                          ctrl.payment.value = opt.groupValue;
-                          setLabel(opt.label);
-                        },
-                      ),
-                    );
-                  },
-                ),
+                child: Obx(() {
+                  final selectedKey = c.gatewayKey.value;
+                  return ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: options.length,
+                    padding: const EdgeInsets.only(bottom: 8),
+                    itemBuilder: (_, i) => _PaymentTile(
+                      opt: options[i],
+                      selectedKey: selectedKey,
+                      onPick: (opt) {
+                        // ضبط البوابة المختارة
+                        c.setGateway(opt.key);
+                        // ضبط طريقة الدفع 0/1 للحفاظ على منطقك الأصلي
+                        c.payment.value = opt.groupValue;
+                        // تحديث التسمية الظاهرة
+                        setLabel(opt.label);
+                      },
+                    ),
+                  );
+                }),
               ),
 
               Padding(
@@ -478,17 +479,17 @@ class _PayOpt {
 class _PaymentTile extends StatelessWidget {
   const _PaymentTile({
     required this.opt,
-    required this.selectedGroup,
+    required this.selectedKey,
     required this.onPick,
   });
 
   final _PayOpt opt;
-  final int selectedGroup;
+  final String selectedKey;
   final void Function(_PayOpt) onPick;
 
   @override
   Widget build(BuildContext context) {
-    final selected = selectedGroup == opt.groupValue;
+    final selected = selectedKey == opt.key;
     return InkWell(
       onTap: () => onPick(opt),
       child: Container(
@@ -510,9 +511,9 @@ class _PaymentTile extends StatelessWidget {
               ),
             ),
             if (opt.trailing != null) opt.trailing!,
-            Radio<int>(
-              value: opt.groupValue,
-              groupValue: selectedGroup,
+            Radio<String>(
+              value: opt.key,
+              groupValue: selectedKey,
               onChanged: (_) => onPick(opt),
               activeColor: CheckoutView._brown,
             ),

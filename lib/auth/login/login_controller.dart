@@ -195,8 +195,8 @@ class LoginController extends GetxController {
 
   @override
   void onClose() {
-    phoneCtrl.dispose();
-    passCtrl.dispose();
+    // phoneCtrl.dispose();
+    // passCtrl.dispose();
     super.onClose();
   }
 }
